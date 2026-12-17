@@ -54,11 +54,13 @@ function cat(o) {
     if (expr === 'sneaky') e += sq(cx - ew / 2 - 3, cy - eh / 2 - 3, ew + 6, eh * 0.55, c.fur, `stroke="${EDGE}" stroke-width="5"`);
     return e;
   };
-  const brows = expr === 'angry'
+  const sadB = `<rect x="-118" y="-478" width="84" height="18" fill="${EDGE}" transform="rotate(-14 -76 -468)"/><rect x="34" y="-478" width="84" height="18" fill="${EDGE}" transform="rotate(14 76 -468)"/>`;
+  const brows = expr === 'sad' ? sadB : expr === 'angry'
     ? `<rect x="-118" y="-478" width="84" height="20" fill="${EDGE}" transform="rotate(16 -76 -468)"/><rect x="34" y="-478" width="84" height="20" fill="${EDGE}" transform="rotate(-16 76 -468)"/>`
     : big ? sq(-112, -486, 80, 14, EDGE) + sq(32, -486, 80, 14, EDGE) : '';
   const mouth = {
     neutral: sq(-24, -330, 48, 10, EDGE),
+    sad: `<path d="M-34 -312 L0 -334 L34 -312" fill="none" stroke="${EDGE}" stroke-width="11"/>` + box(-112, -392 + (o.tear || 0), 18, 26, 10, '#7fd6ff', { shine: false, sw: 3 }),
     sneaky: `<rect x="-30" y="-332" width="64" height="10" fill="${EDGE}" transform="rotate(-10 0 -328)"/>`,
     happy: sq(-40, -338, 80, 44, '#7a1424', `stroke="${EDGE}" stroke-width="5"`) + sq(-20, -312, 40, 16, '#ff6f86'),
     shocked: sq(-28, -344, 56, 64 + jaw, '#7a1424', `stroke="${EDGE}" stroke-width="5"`) + (jaw > 40 ? box(-40, -290 + jaw, 80, 34, 40, c.light) : ''),
