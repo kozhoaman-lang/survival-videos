@@ -1,14 +1,14 @@
 """Zoonomaly size comparison, part 2 (1080x1920, 30 fps).
 stills: python3 video.py OUTDIR t1 t2 ...   |   segment: python3 video.py part K N out.mp4"""
-import math, sys, subprocess, os, random
+import math, sys, subprocess, os, random, json
 import skia, monsters as mm
 
 W, H, FPS = 1080, 1920, 30
-HOOK, STEP, END = 1.9, 3.72, 4.6
+HOOK, LEAD, STEP, END = 1.0, 2.35, 3.63, 5.4      # hook, sweep back to the human, one monster, outro
 A, HU = mm.A, mm.HUMAN
 N = len(A)
-DUR = HOOK + N * STEP + END
-GY, REV = 1413, 1.15
+DUR = LEAD + N * STEP + END
+GY, REV, MOVE, TALL = 1421, .95, .8, 772
 TF = skia.Typeface.MakeFromFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts/Anton.ttf'))
 C = skia.Color
 YEL, WHT, RED = C(255, 209, 60), C(255, 255, 255), C(232, 32, 32)
@@ -25,54 +25,37 @@ def rad(p, r, cols, pos=None): return skia.GradientShader.MakeRadial(p, r, cols,
 def box(x, y, w, h): return skia.Rect.MakeXYWH(x, y, w, h)
 
 
-SPR = [a.sprite(1300) for a in A]
+P = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'photos/')
+META = json.load(open(P + 'meta.json'))
+SPR = [skia.Image.open(P + a.name + '_sil.png') for a in A]
 HSPR = HU.sprite(900)
 
-# line-up layout in metres
-x = 0
-for a in A:
-    a.u = a.h / a.h_u
-    a.wm = a.w_u * a.u
-    x += 1.7 + 0.12 * a.wm
-    a.hx = x                                    # where YOU stand next to it
-    x += 0.75 + 0.05 * a.wm
-    a.left = x
+# line-up in metres: the human, then every monster standing close to the previous one
+HX, x = 0, .5
+for a, im in zip(A, SPR):
+    a.pad = META[a.name]['pad']
+    a.ppm = (im.height() - 2 * a.pad) / a.h
+    a.wm = (im.width() - 2 * a.pad) / a.ppm
+    x += .13 * a.h
+    a.left, a.right = x, x + a.wm
+    a.cam = x + a.wm / 2
+    a.z = min(TALL / a.h, 930 / a.wm)
     x += a.wm
-    a.right = x
-    a.cam = (a.hx - 0.35 + a.right) / 2
-    a.span = a.right - a.hx + 1.0
-    a.z = min(685 / a.h, 985 / a.span, 560)
-    a.org = a.left - a.x0 * a.u
 
 
 def cards():
-    zoom = {'MONSTER VULTURE': 3.6, 'GIANT FISH': 2.5, 'SLIME': 3.2, 'MONSTER RHINO': 3.2}
-    shift = {'GIANT FISH': 6, 'MONSTER RHINO': 14, 'MONSTER HIPPO': 14, 'MONSTER PIG': 8, 'MONSTER VULTURE': 6, 'MONSTER HORSE': 5, 'MONSTER DEER': 5}
     out, w, h = [], 520, 292
     for a in A:
-        big, k, ox, oy = a.sprite(1500, True)
-        s = skia.Surface(w, h)
+        s = skia.Surface(w * 2, h * 2)
         c = s.getCanvas()
-        ex = sum(e[0] for e in a.eyes) / 2
-        ey = a.eyes[0][1]
-        R = abs(a.eyes[1][0] - a.eyes[0][0]) * .36
-        c.drawRect(skia.Rect(w, h), skia.Paint(Shader=rad((w * .5, h * .45), 330, [C(44, 52, 78), C(6, 7, 14)])))
-        z, dx = zoom.get(a.name, 4.1), shift.get(a.name, 0)
-        c.save()
-        c.translate(w / 2, h * .42)
-        c.scale(z / k, z / k)
-        c.translate(-(ox + (ex + dx) * k), -(big.height() - oy - (ey - 3) * k))
-        c.drawImage(big, 0, 0, SAMP)
-        for e in a.eyes:
-            px, py, r = ox + e[0] * k, big.height() - oy - e[1] * k, R * k
-            c.drawCircle(px, py, r * 1.18, fill(C(8, 6, 8, 210), MaskFilter=blur(r * .22)))
-            for q in (-.5, .1, .55):
-                c.drawLine(px + q * r, py + r * .7, px + q * r * 1.2, py + r * (1.75 - abs(q)),
-                           fill(C(8, 6, 8, 190), StrokeWidth=r * .2, StrokeCap=skia.Paint.kRound_Cap))
-            c.drawCircle(px, py, r, fill(C(4, 3, 5)))
-            c.drawCircle(px + r * .1, py - r * .1, r * .13, fill(WHT))
-        c.restore()
-        c.drawRect(skia.Rect(w, h), skia.Paint(Shader=rad((w * .5, h * .45), 340, [C(0, 0, 0, 0), C(0, 0, 0, 40), C(0, 0, 0, 215)], [0, .55, 1])))
+        c.clear(C(17, 17, 19))
+        full = skia.Rect(w * 2, h * 2)
+        if os.path.exists(P + a.name + '.png'): c.drawImageRect(skia.Image.open(P + a.name + '.png'), full, SAMP)
+        else:
+            im = skia.Image.open(P + a.name + '_cut.png')
+            k = max(h * 1.88 / im.height(), min(w * 1.0 / im.width(), h * 3.3 / im.height()))
+            y = h - im.height() * k / 2 if im.height() * k < h * 2 else 14
+            c.drawImageRect(im, box(w - im.width() * k / 2, y, im.width() * k, im.height() * k), SAMP)
         out.append(s.makeImageSnapshot())
     return out
 
@@ -82,12 +65,11 @@ def clouds():
     s = skia.Surface(w, GY)
     c = s.getCanvas()
     c.drawRect(skia.Rect(w, GY), skia.Paint(Shader=lin((0, 0), (0, GY), [C(118, 118, 122), C(160, 160, 163), C(196, 196, 198)])))
-    for _ in range(46):
-        v, y, X, rw = r.choice([88, 104, 205, 220]), r.uniform(-40, GY * .86), r.uniform(0, w), r.uniform(160, 420)
-        p = fill(C(v, v, v + 3, r.randint(40, 95)), MaskFilter=blur(26))
+    for q in range(40):
+        v, y, X, rw = (134 if q % 3 == 0 else 218), r.uniform(-60, GY * .82), r.uniform(0, w), r.uniform(230, 560)
+        p = fill(C(v, v, v + 2, r.randint(70, 130)), MaskFilter=blur(11))
         for ox in (-w, 0, w):
-            for q in range(3):
-                c.drawOval(box(X + ox - rw / 2 + q * 60, y + q * 22, rw, rw * .26), p)
+            c.drawOval(box(X + ox - rw / 2, y, rw, rw * r.choice([.26, .32])), p)
     return s.makeImageSnapshot()
 
 
@@ -95,14 +77,13 @@ def hookbg():
     s = skia.Surface(W, H)
     c = s.getCanvas()
     full = skia.Rect(W, H)
-    c.drawRect(full, skia.Paint(Shader=lin((0, 0), (0, H), [C(20, 26, 44), C(14, 14, 22), C(5, 5, 8)])))
-    for i in range(13):                         # cage bars in the dark
-        xx = -40 + i * 96
-        c.drawRect(box(xx, 0, 30, 1640), skia.Paint(Shader=lin((xx, 0), (xx + 30, 0), [C(12, 13, 18), C(74, 80, 96), C(12, 13, 18)]), MaskFilter=blur(5)))
-    for y in (420, 1500):
-        c.drawRect(box(0, y, W, 34), fill(C(50, 54, 66), MaskFilter=blur(6)))
-    c.drawRect(full, skia.Paint(Shader=rad((540, 980), 760, [C(190, 18, 14, 225), C(110, 8, 8, 120), C(0, 0, 0, 0)])))
-    c.drawRect(full, skia.Paint(Shader=rad((540, 960), 1150, [C(0, 0, 0, 0), C(0, 0, 0, 60), C(0, 0, 0, 235)], [0, .5, 1])))
+    im = skia.Image.open(P + 'HOOK.png')
+    c.save(); c.translate(540, 960); c.rotate(-14)
+    c.drawImageRect(im, skia.Rect.MakeXYWH(0, 0, im.width() * .42, im.height()), box(-900, -1250, 1800, 2500), SAMP, skia.Paint(ImageFilter=skia.ImageFilters.Blur(16, 16)), skia.Canvas.kFast_SrcRectConstraint)
+    c.restore()
+    c.drawRect(full, fill(C(0, 0, 0, 30)))
+    c.drawRect(full, skia.Paint(Shader=rad((540, 980), 760, [C(200, 22, 16, 190), C(120, 10, 8, 90), C(0, 0, 0, 0)])))
+    c.drawRect(full, skia.Paint(Shader=rad((540, 960), 1150, [C(0, 0, 0, 0), C(0, 0, 0, 20), C(0, 0, 0, 190)], [0, .5, 1])))
     return s.makeImageSnapshot()
 
 
@@ -123,170 +104,189 @@ def text(c, s, x, y, size, col=WHT, alpha=1., stroke=None, scale=1.):
     c.restore()
 
 
-def monster(c, i, X, z, t, paint=None, gy=GY, shadow=True):
-    a, im = A[i], SPR[i]
-    k, ph, sh, dy = a.u * z / a.k, i * 1.3, a.wm * z, 0
-    br, sk = 1 + .011 * math.sin(t * 2.5 + ph), .012 * math.sin(t * 1.3 + ph)
-    if a.name == 'GIANT FISH':
-        dy, sk = -(.22 + .12 * math.sin(t * 1.7)) * z, sk * 2
-    if shadow:
-        c.drawOval(box(X + a.x0 * a.u * z - sh * .06, gy - 14 - sh * .012, sh * 1.12, 28 + sh * .03), fill(C(18, 18, 20, 165)))
+def monster(c, i, X, z, paint=None, gy=GY, shadow=True, eyes=1.):
+    """X = screen x of the left edge"""
+    a, im, k = A[i], SPR[i], z / A[i].ppm
+    w, hp = a.wm * z, a.h * z
+    if shadow: c.drawOval(box(X - w * .07, gy - 12 - w * .016, w * 1.14, 24 + w * .032), fill(C(20, 20, 22, 170)))
     c.save()
-    c.translate(X, gy + dy)
-    c.skew(sk, 0)
-    c.scale(k * (2 - br), k * br)
-    c.translate(-a.ox, -(im.height() - a.oy))
-    c.drawImage(im, 0, 0, SAMP, paint)
-    if (t * .41 + i * .37) % 1 < .965:          # otherwise it blinks
-        for ex, ey in a.eyes:
-            px, py = a.ox + ex * a.k, im.height() - a.oy - ey * a.k
-            r = a.er * a.k * (.82 + .06 * math.sin(t * 7 + i))
-            if z * a.h > 200: r = max(r, 7 / k)
-            c.drawCircle(px, py, r * 2.5, fill(C(255, 20, 20, 60)))
-            c.drawCircle(px, py, r * 1.7, fill(C(225, 20, 20, 130)))
-            c.drawCircle(px, py, r, fill(C(255, 48, 40)))
-            c.drawCircle(px, py, r * .42, fill(C(255, 235, 225)))
-    c.restore()
-
-
-def human(c, X, z, t, walk):
-    k = 1.8 / HU.h_u * z / HU.k
-    hop = -abs(math.sin(t * 13)) * .07 * z * walk
-    c.drawOval(box(X - .42 * z, GY - 7, .84 * z, 15), fill(C(18, 18, 20, 150)))
-    c.save()
-    c.translate(X, GY + hop)
-    c.rotate(math.sin(t * 13) * 4 * walk)
+    c.translate(X - a.pad * k, gy + 6 - hp - a.pad * k)
     c.scale(k, k)
-    c.translate(-HU.ox, -(HSPR.height() - HU.oy))
-    c.drawImage(HSPR, 0, 0, SAMP, skia.Paint(ColorFilter=skia.ColorFilters.Blend(C(245, 246, 250), skia.BlendMode.kSrcIn)))
+    c.drawImage(im, 0, 0, SAMP, paint or skia.Paint(ColorFilter=skia.ColorFilters.Blend(C(43, 43, 45), skia.BlendMode.kSrcIn)))
     c.restore()
-    if z * 1.8 > 60:
-        text(c, 'YOU', X, GY + hop - 1.8 * z - 30, max(26, min(44, z * .16)))
+    if eyes <= 0: return
+    r = min(META[a.name]['er'] * k * .62, max(3, .0165 * max(hp, w * .8))) * eyes
+    for ex, ey in META[a.name]['eyes']:
+        px, py = X + (ex - a.pad) * k, gy + 6 - hp + (ey - a.pad) * k
+        c.drawCircle(px, py, r * 2.15, fill(C(225, 20, 20, 75)))
+        c.drawCircle(px, py, r * 1.45, fill(C(225, 22, 22, 130)))
+        c.drawCircle(px, py, r, fill(C(246, 36, 32)))
+        c.drawCircle(px, py, r * .45, fill(C(255, 226, 214)))
 
 
 def camera(t):
-    """-> index, local time, camera x, zoom, human x, walk amount"""
-    t = max(t, HOOK)
-    i = int((t - HOOK) / STEP + 1e-6)
+    """-> index (-1 = human), local time, camera x, zoom"""
+    L, zh = A[-1], TALL / 1.8
+    if t < LEAD:                                # dissolve lands on the giant, then rushes back to the human
+        u = ease((t - HOOK + .1) / .85)
+        return -1, t - HOOK, L.cam + (HX - L.cam) * u, L.z * (zh / L.z) ** u
+    i = int((t - LEAD) / STEP + 1e-6)
     if i >= N:
-        a, l = A[-1], t - HOOK - N * STEP
-        u = ease(l / 2.2)
-        return N, l, a.cam + (a.right - 18.5 - a.cam) * u, a.z * 1.025 * (27 / a.z / 1.025) ** u, a.hx, 0
-    a, l = A[i], t - HOOK - i * STEP
-    if i == 0:
-        return i, l, a.cam, a.z * (1 + .025 * l / STEP), a.hx, 0
-    p, u = A[i - 1], ease(l / .85)
-    z = p.z * 1.025 * (a.z / p.z / 1.025) ** u * (1 + .025 * max(0, l - .85) / (STEP - .85))
-    return i, l, p.cam + (a.cam - p.cam) * u, z, p.hx + (a.hx - p.hx) * u, 1 - abs(2 * clamp(l / .85) - 1)
+        l = t - LEAD - N * STEP
+        u = ease(l / 1.5)
+        z1 = L.z * .6
+        return N, l, L.cam - 95 / z1 * u, L.z * 1.045 * (z1 / L.z / 1.045) ** u * (1 - .012 * clamp((l - 1.5) / 4))
+    a, l = A[i], t - LEAD - i * STEP
+    px, pz = (A[i - 1].cam, A[i - 1].z * 1.045) if i else (HX, zh)
+    u = ease(l / MOVE)
+    return i, l, px + (a.cam - px) * u, pz * (a.z / pz) ** u * (1 + .045 * clamp((l - MOVE) / (STEP - MOVE)))
 
 
-def world(c, t, cx, z, hx, walk):
+def world(c, t, cx, z):
     def sx(wx): return W / 2 + (wx - cx) * z
-    off = (cx * 34 + t * 9) % 2600
+    par = math.log(1 + max(0, cx + 2)) * 520    # parallax that does not explode at small scales
+    off = par * .35 % 2600
     c.drawImage(SKY, -off, 0)
     c.drawImage(SKY, 2600 - off, 0)
-    base, o = divmod(cx * 90, 128)
-    for j in range(-1, 10):
-        hh = 62 + 34 * (((j + int(base)) * 7919) % 5) / 4
-        c.drawRect(box(j * 128 - o + 40, GY - hh, 14, hh), fill(C(120, 120, 123)))
-    c.drawRect(box(0, GY, W, H - GY), skia.Paint(Shader=lin((0, GY), (0, H), [C(50, 50, 53), C(26, 26, 28), C(12, 12, 13)])))
-    g = fill(C(150, 150, 154, 90), StrokeWidth=1.6)
-    for y in (GY + 48, GY + 150, GY + 312):
-        c.drawLine(0, y, W, y, g)
-    go = (cx * 110) % 150
-    for j in range(-9, 18):
-        X = j * 150 - go
-        c.drawLine(X, GY, 540 + (X - 540) * 2.5, H, g)
-    c.drawLine(0, GY, W, GY, fill(C(95, 95, 98), StrokeWidth=2))
+    base, o = divmod(par, 150)
+    for j in range(-1, 9):
+        hh = 88 if (j + int(base)) % 2 else 106
+        c.drawRect(box(j * 150 - o + 40, GY - hh, 17, hh), fill(C(134, 134, 137)))
+    c.drawRect(box(0, GY, W, H - GY), skia.Paint(Shader=lin((0, GY), (0, H), [C(52, 52, 55), C(30, 30, 32), C(14, 14, 15)])))
+    g = fill(C(170, 170, 174, 80), StrokeWidth=1.8)
+    for y in (GY + 48, GY + 150, GY + 310): c.drawLine(0, y, W, y, g)
+    go = par % 150
+    for j in range(-12, 22):
+        X = j * 150 - go + 90
+        c.drawLine(X, GY, 540 + (X - 540) * 2.6, H, g)
+    k = 1.8 / HU.h_u * z / HU.k
+    if -300 < sx(HX) < W + 300:
+        c.drawOval(box(sx(HX) - .5 * z, GY - 16, z, 34), fill(C(20, 20, 22, 170)))
+        c.save(); c.translate(sx(HX), GY + 6); c.scale(k, k); c.translate(-HU.ox, -(HSPR.height() - HU.oy))
+        c.drawImage(HSPR, 0, 0, SAMP, skia.Paint(ColorFilter=skia.ColorFilters.Blend(C(43, 43, 45), skia.BlendMode.kSrcIn)))
+        c.restore()
     for i, a in enumerate(A):
-        if sx(a.right) > -80 and sx(a.left) < W + 80:
-            monster(c, i, sx(a.org), z, t)
-    human(c, sx(hx), z, t, walk)
+        if sx(a.right) > -80 and sx(a.left) < W + 80: monster(c, i, sx(a.left), z)
     return sx
 
 
 def hook(c, t):
-    z, sh, i = 1 + .09 * t / HOOK, 9 * math.exp(-t * 7), 11
+    u, i, sh = t / HOOK, HERO, 16 * math.exp(-t * 7)
     a = A[i]
-    zz = 1010 / a.h
-    X = 535 - (a.x0 + a.x1) / 2 * a.u * zz
+    zz = 1050 / a.h
     c.save()
-    c.translate(540 + sh * math.sin(t * 90), 960)
-    c.scale(z, z)
-    c.translate(-540, -960)
+    k = 1 + .16 * math.exp(-t * 9) + .05 * u
+    c.translate(540 + sh * math.sin(t * 95), 960 + sh * .6 * math.cos(t * 80)); c.scale(k, k); c.translate(-540, -960)
     c.drawImage(HBG, 0, 0)
-    c.drawOval(box(270, 1608, 540, 50), fill(C(0, 0, 0, 190)))
-    for sg, al in ((12, 200), (4, 255)):
-        monster(c, i, X, zz, t, skia.Paint(ImageFilter=skia.ImageFilters.DropShadowOnly(0, 0, sg, sg, C(255, 42, 26, al))), 1630, False)
-    monster(c, i, X, zz, t, None, 1630, False)
+    c.drawOval(box(235, 1615, 610, 50), fill(C(0, 0, 0, 170)))
+    X, blk = 540 - a.wm * zz / 2, skia.ColorFilters.Blend(C(10, 9, 10), skia.BlendMode.kSrcIn)
+    for sg, al in ((16, 210), (5, 255)):
+        q = sg / (zz / a.ppm)
+        monster(c, i, X, zz, skia.Paint(ImageFilter=skia.ImageFilters.DropShadowOnly(0, 0, q, q, C(255, 58, 38, al))), 1636, False, 0)
+    monster(c, i, X, zz, skia.Paint(ColorFilter=blk), 1636, False)
     c.restore()
-    s = .86 + .14 * back(t / .25 + .35)
-    text(c, 'ZOONOMALY', 540, 235, 176, RED, 1, 26, s)
-    text(c, 'SIZE COMPARISON', 540, 372, 98, WHT, 1, 18, s)
-    if t > .25: text(c, 'PART 2', 540, 500, 92, YEL, 1, 18, back((t - .25) / .3))
-    if t > HOOK - .1: c.drawRect(skia.Rect(W, H), fill(C(255, 255, 255, int(200 * (t - HOOK + .1) / .1))))
+    s = 1 + .22 * math.exp(-t * 10)
+    text(c, 'ZOONOMALY', 540, 235, 160, RED, 1, 24, s)
+    text(c, 'SIZE COMPARISON', 540, 364, 92, WHT, 1, 16, s)
+    k = back((t - .08) / .22) if t > .08 else 0
+    if k:
+        c.save(); c.translate(540, 480); c.scale(k, k)
+        c.drawRoundRect(box(-150, -44, 300, 88), 44, 44, fill(C(0, 0, 0)))
+        c.drawRoundRect(box(-143, -37, 286, 74), 37, 37, fill(YEL))
+        text(c, 'PART 2', 0, 0, 58, C(18, 18, 20), 1, 0)
+        c.restore()
+
+
+HERO = [a.name for a in A].index('BIG SMILE CAT')
 
 
 def frame(c, t):
-    if t < HOOK: return hook(c, t)
-    i, l, cx, z, hx, walk = camera(t)
-    sh = (13 if A[i].h > 4 else 6) * math.exp(-(l - REV) * 9) if i < N and l > REV else 0
+    if t < HOOK - .1: return hook(c, t)
+    i, l, cx, z = camera(t)
+    # camera punch on every reveal
+    k = 7 * math.exp(-(l - REV) * 11) * (1 + A[i].h / 8) if 0 <= i < N and l > REV else 0
     c.save()
-    c.translate(sh * math.sin(t * 97), sh * math.cos(t * 83))
-    sx = world(c, t, cx, z, hx, walk)
-    for j, a in enumerate(A[:i]):               # small tags over the ones already passed
-        if i < N and z * a.h > 90:
-            text(c, a.name, sx((a.left + a.right) / 2), max(560, GY - a.h * z - 34), max(20, min(38, a.wm * z * .13)), WHT, 1 if j < i - 1 else l / .4)
+    c.translate(k * math.sin(t * 97), k * math.cos(t * 83))
+    if k: c.translate(540, GY); c.scale(1 + k * .0022, 1 + k * .0022); c.translate(-540, -GY)
+    sx = world(c, t, cx, z)
+    for j, a in enumerate(A[:max(i, 0)]):       # small name over the ones already shown
+        al = clamp((l - .3) / .2) if j == i - 1 else 1
+        if a.h * z > 150 and -200 < sx(a.cam) < W + 200:
+            text(c, a.name, sx(a.cam), GY - a.h * z - 42, 42, WHT, al)
     c.restore()
-    if t < HOOK + .18: c.drawRect(skia.Rect(W, H), fill(C(255, 255, 255, int(200 * (1 - (t - HOOK) / .18)))))
-    if i < N: labels(c, i, l)
-    else: ending(c, l)
+    if i < 0:
+        header(c, clamp((t - HOOK) / .3), None)
+        if l > .55:
+            s = .4 + .6 * back((l - .55) / .25)
+            al = 1
+            text(c, 'HUMAN', sx(HX), 434, 90, WHT, al, None, s)
+            text(c, '1.8 M · 6 FT', sx(HX), 519, 70, YEL, al, None, s)
+            text(c, '= YOU', sx(HX), 585, 46, WHT, al, None, s)
+    elif i < N: labels(c, i, l, sx, z)
+    else: ending(c, l, sx, z)
+    if t < HOOK + .25:                          # dissolve out of the hook
+        c.saveLayerAlpha(None, int(255 * clamp((HOOK + .25 - t) / .35)))
+        hook(c, t)
+        c.restore()
 
 
-def labels(c, i, l):
+def header(c, al, i):
+    if al <= 0: return
+    text(c, 'ZOONOMALY', 540, 163, 64, WHT, al)
+    text(c, 'PART 2 · SIZE COMPARISON', 540, 232, 45, YEL, al)
+    if i is not None:
+        c.drawRoundRect(box(460, 289, 160, 64), 32, 32, fill(C(92, 92, 95, int(235 * al))))
+        text(c, f'{i + 1}/{N}', 540, 321, 42, WHT, al, 0)
+
+
+def labels(c, i, l, sx, z):
     a = A[i]
-    rv = clamp((l - REV) / .22)
-    out = clamp((STEP - l) / .16)
-    top = (clamp(l / .3) if i else 1) * (1 - rv)
-    if top > 0:
-        text(c, 'ZOONOMALY', 540, 160, 66, WHT, top)
-        text(c, 'SIZE COMPARISON · PART 2', 540, 232, 46, YEL, top)
-    if rv > 0:                                  # coloured close-up card
-        w, h, k, al = 520, 292, back((l - REV) / .28) * (.6 + .4 * out), int(255 * out)
-        c.save()
-        c.translate(540, 262)
-        c.scale(k, k)
-        c.drawRect(box(-w / 2 - 15, -h / 2 - 15, w + 30, h + 30), fill(C(70, 70, 74, al)))
-        c.drawRect(box(-w / 2 - 8, -h / 2 - 8, w + 16, h + 16), fill(C(255, 255, 255, al)))
-        c.drawImage(CARDS[i], -w / 2, -h / 2, SAMP, skia.Paint(Alphaf=out))
-        text(c, a.src, 0, h / 2 - 24, 27, YEL, out)
+    on = clamp((l - REV) / .12)
+    off = clamp((l - (STEP - .3)) / .22)        # the card shrinks away just before the camera leaves
+    header(c, max(1 - on, off), i)
+    if l > REV and off < 1:
+        w, h, k, al = 520, 292, (.55 + .45 * back((l - REV) / .3)) * (1 - .6 * off), int(255 * (1 - off) * on)
+        c.save(); c.translate(540, 203); c.scale(k, k)
+        c.drawRect(box(-w / 2 - 17, -h / 2 - 17, w + 34, h + 34), fill(C(66, 66, 69, al)))
+        c.drawRect(box(-w / 2 - 9, -h / 2 - 9, w + 18, h + 18), fill(C(255, 255, 255, al)))
+        c.drawImageRect(CARDS[i], box(-w / 2, -h / 2, w, h), SAMP, skia.Paint(Alphaf=al / 255))
         c.restore()
-    if l > .25:                                 # name block sits above the head, below the card
-        ny, fs = max(500, GY - max(a.h, 2.12 if i < 2 else 0) * a.z * 1.03 - 205), 98 if len(a.name) < 13 else 84
-        text(c, a.name, 540, ny, fs, WHT, clamp((l - .25) / .25) * out, None, .7 + .3 * back((l - .25) / .3))
-        if l < REV:
-            text(c, '???? M', 540, ny + 92, 66, YEL, clamp((l - .25) / .25))
-        else:
-            cu = ease((l - REV) / .45)
-            v = a.h * cu
-            m = f'{a.h:g}' if cu >= 1 else f'{v:.1f}'
-            text(c, f'{m} M · {round(v * 3.281)} FT', 540, ny + 94, 72, YEL, out, None, 1 + .22 * math.exp(-(l - REV) * 9))
-            text(c, f'= {a.h / 1.8:.1f} × YOU', 540, ny + 165, 46, WHT, out)
-    c.drawRoundRect(box(460, 1520, 160, 66), 33, 33, fill(C(105, 105, 110, 215)))
-    text(c, f'{i + 1}/{N}', 540, 1553, 42, WHT, 1, 0)
+    if i and l < .22:                            # previous label leaves with its monster
+        p = A[i - 1]
+        block(c, p, sx(p.cam), min(1, z / p.z), 1 - l / .22, p.h, True)
+    elif not i and l < .15:
+        text(c, 'HUMAN', sx(HX), 434, 90, WHT, 1 - l / .15)
+        text(c, '1.8 M · 6 FT', sx(HX), 519, 70, YEL, 1 - l / .15)
+    if l > .4:
+        s = .3 + .7 * back((l - .4) / .3)
+        v = None if l < REV else a.h * ease((l - REV) / .3)
+        block(c, a, sx(a.cam), s, 1, v, l > REV, 1 + .25 * math.exp(-(l - REV) * 10) if l > REV else 1)
 
 
-def ending(c, l):
-    if l > .25:
-        k = back((l - .25) / .35) * (1 + .02 * math.sin(l * 7))
-        c.save()
-        c.translate(540, 330)
-        c.scale(k, k)
-        c.drawRoundRect(box(-400, -72, 800, 144), 34, 34, fill(RED))
-        text(c, 'SUBSCRIBE FOR MORE', 0, 0, 88, WHT, 1, 0)
+def block(c, a, x, s, al, v, full, pop=1.):
+    x = max(300, min(W - 300, x)) if al == 1 and s > .95 else x
+    y = GY - a.h * a.z * 1.02 - 208             # sits right above the head
+    fs = 90 if len(a.name) < 15 else 80
+    text(c, a.name, x, y, fs, WHT, al, None, s)
+    if v is None: return text(c, '???? M', x, y + 85 * s, 70, YEL, al, None, s)
+    m = f'{v:g}' if v == a.h else f'{v:.1f}'
+    text(c, f'{m} M · {round(v * 3.281)} FT', x, y + 85, 70, YEL, al, None, s * pop)
+    if full: text(c, f'= {a.h / 1.8:.1f} × YOU', x, y + 151, 46, WHT, al, None, s)
+
+
+def ending(c, l, sx, z):
+    header(c, 1, None)
+    if l < .3: block(c, A[-1], sx(A[-1].cam), 1, 1 - l / .3, A[-1].h, True)
+    if l > 1.2:
+        s = .5 + .5 * back((l - 1.2) / .25)
+        text(c, 'WHO IS YOUR', 540, 590, 92, WHT, (l - 1.2) / .12, None, s)
+        text(c, 'FAVORITE?', 540, 695, 92, WHT, (l - 1.2) / .12, None, s)
+    if l > 2.0:
+        k = back((l - 2.0) / .3) * (1 + .018 * math.sin((l - 2) * 7))
+        c.save(); c.translate(540, 440); c.scale(k, k)
+        c.drawRoundRect(box(-335, -52, 670, 104), 52, 52, fill(RED))
+        text(c, 'SUBSCRIBE FOR MORE', 0, 0, 66, WHT, 1, 0)
         c.restore()
-    if l > .6: text(c, 'WHO IS YOUR FAVORITE?', 540, 490, 88, WHT, (l - .6) / .2, None, .7 + .3 * back((l - .6) / .3))
-    if l > .8: text(c, 'COMMENT BELOW', 540, 596, 56, YEL, (l - .8) / .2)
 
 
 def main():
